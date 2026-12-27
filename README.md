@@ -1,28 +1,56 @@
 <div align="center">
   <img src="public/logo.svg" width="76" height="76" alt="SpareKey logo">
   <h1>SpareKey</h1>
-  <p>A Stellar vault with a post-quantum spare key for recovery.</p>
+  <p>A Stellar smart contract vault with a post-quantum spare key for emergency recovery.</p>
   <p><a href="https://sparekey-lac.vercel.app"><strong>Open the live testnet demo →</strong></a></p>
 </div>
 
-> **Testnet demo only. Do not use real funds.** SpareKey is experimental, unaudited software.
+> ⚠️ **Testnet demo only.** SpareKey is experimental, unaudited software built for Stellar Hacks: Full Orbit. Do not use real funds.
 
-SpareKey separates everyday access from emergency recovery. A daily Stellar key can make withdrawals within a limit; an offline ML-DSA-65 spare key can freeze the vault or authorize a new daily key if the original is lost or compromised.
+## The problem
+
+Self-custody wallets force an all-or-nothing trade-off:
+
+- **Instant total loss on compromise:** a stolen hot-wallet key can be used to drain the entire balance before the owner can react.
+- **No true key rotation:** re-importing a leaked seed phrase does not revoke the compromised key. It becomes a race to move funds to a new address.
+- **Long-term cryptographic risk:** standard elliptic-curve keys such as Ed25519 remain potentially vulnerable to future quantum attacks.
+
+SpareKey addresses this by separating everyday spending from emergency recovery inside a Stellar Soroban smart contract.
 
 ## How it works
 
-- **Daily key:** Withdraws up to the configured limit in each time window. The default demo limit is 10 XLM per five minutes.
-- **Delayed withdrawals:** A withdrawal above the remaining limit is queued and can be released after the five-minute delay.
-- **Offline spare:** A NIST FIPS 204 ML-DSA-65 key can freeze the vault or replace its daily key. Its signature is bound to the requested action, vault, new owner (when recovering), and a one-time nonce.
+SpareKey uses [`contract/src/lib.rs`](contract/src/lib.rs) to separate access into two roles:
 
-The contract is in [`contract/src/lib.rs`](contract/src/lib.rs). The web app is in [`public/index.html`](public/index.html).
+1. **Rate-limited daily key:** an Ed25519 key handles routine withdrawals up to a configured limit in each rolling time window. The demo default is **10 XLM per 5 minutes**.
+2. **Delayed withdrawal queue:** withdrawals above the remaining window limit are queued automatically and cannot be released until the **5-minute delay** passes, creating a circuit breaker and a window to react.
+3. **Offline post-quantum spare key:** an NIST FIPS 204 ML-DSA-65 key is stored offline and used only for emergencies. It can freeze the vault or rotate the daily key in place without moving the vault's funds.
+
+Recovery signatures are cryptographically bound to the specific action, vault address, new owner when recovering, and a one-time nonce to prevent replay attacks.
+
+## Key features
+
+- **One-click testnet vault creation:** generates a Stellar testnet account, funds it with Friendbot, and deploys a live SpareKey vault.
+- **Capped daily withdrawals:** spend within the configured rolling limit without touching the recovery key.
+- **Time-delayed large withdrawals:** queue oversized withdrawals and give the owner time to detect and stop unauthorized activity.
+- **Post-quantum freeze and key rotation:** use the offline spare key to freeze the vault or assign a new daily key if the original key is lost or compromised.
+- **Activity history:** records vault actions and transaction hashes through a Neon Postgres-backed API endpoint, with verification against Stellar testnet available for on-chain activity.
+
+## Tech stack
+
+- **Smart contract:** Rust and Stellar Soroban in [`contract/src/lib.rs`](contract/src/lib.rs), with NIST FIPS 204 ML-DSA-65 signature verification
+- **Frontend:** HTML and JavaScript in [`public/index.html`](public/index.html)
+- **Backend and database:** Vercel serverless functions in [`api/`](api/) and Neon Postgres
+- **CI/CD and deployment:** GitHub Actions in [`.github/workflows/contract.yml`](.github/workflows/contract.yml), Vercel
+- **Network:** Stellar Testnet and Friendbot
 
 ## Try the demo
 
-1. Open the [SpareKey testnet app](https://sparekey-lac.vercel.app).
-2. Choose **Create test vault**. The app creates a testnet account, requests test XLM from Stellar Friendbot, and deploys a vault.
-3. **Write down the spare key and store it offline.** It is shown when the vault is created; never share it.
-4. Use the daily key to deposit or withdraw test XLM. Use the spare key only to freeze or recover the vault.
+1. Open the [live SpareKey testnet app](https://sparekey-lac.vercel.app).
+2. Choose **Create test vault**. The app creates a testnet account, requests test XLM from Friendbot, and deploys a vault.
+3. Save the generated **ML-DSA-65 spare key** and store it offline. Never share it.
+4. Test deposits and standard withdrawals within 10 XLM per 5 minutes using the daily key.
+5. Test a withdrawal above the remaining limit to see the delayed-withdrawal queue.
+6. Use the offline spare key to freeze the vault or recover it with a new daily key.
 
 Vault creation requires the contract workflow to have uploaded the Wasm and recorded its hash in [`public/config.json`](public/config.json).
 
@@ -41,19 +69,22 @@ Vault creation requires the contract workflow to have uploaded the Wasm and reco
    );
    ```
 
-3. Push a change under `contract/` or `.github/workflows/contract.yml`, or manually run the **contract** GitHub Action. It builds and uploads the contract to Stellar testnet, then records the Wasm hash in `public/config.json`.
+3. Push a change under `contract/` or `.github/workflows/contract.yml`, or manually run the **contract** GitHub Action. It builds and uploads the contract to Stellar testnet, then writes the hash to [`public/config.json`](public/config.json).
 4. Open your deployment and create a test vault.
-
-The activity feed is best-effort browser-reported history, not an authoritative audit log. Verify transactions on the Stellar network.
 
 ## Security and limitations
 
 - **Testnet only; unaudited.** Do not use real assets or rely on this project for custody.
-- The daily Ed25519 secret is stored in browser `localStorage`. Anyone with access to that browser profile may be able to use it.
-- The ML-DSA-65 spare protects the vault's recovery actions; Stellar transaction fees and ordinary account signatures still use Ed25519. This does **not** make Stellar or the vault quantum-proof.
+- The daily Ed25519 secret is stored in browser `localStorage` for demo convenience. In production, it should use a passkey or hardware signer.
+- ML-DSA-65 protects vault freeze and recovery actions. Stellar transaction fees and ordinary Stellar transactions still use Ed25519, so the vault is not fully quantum-proof end to end.
+- The activity feed is browser-reported, best-effort history. Stellar Testnet is the source of truth.
 - Back up the spare key offline. If it is lost, it cannot be recreated.
 - The contract currently has no automated test suite.
 
-## Project
+## Hackathon project
 
-Built for Stellar Hacks: Full Orbit (December 2026). The repository's GitHub Homepage links to the [live demo](https://sparekey-lac.vercel.app).
+Built for **Stellar Hacks: Full Orbit** (December 2026).
+
+- [Live demo](https://sparekey-lac.vercel.app)
+- [Open-source repository](https://github.com/princedede/Sparekey)
+- Network: Stellar Testnet
