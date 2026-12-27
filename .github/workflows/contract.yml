@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: stellar/stellar-cli@v30.0.0
+      - uses: stellar/stellar-cli@v30.1.0
       - run: rustup target add wasm32v1-none
       - run: |
           stellar keys generate ci --network testnet --fund
