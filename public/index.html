@@ -1,0 +1,56 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SpareKey: a quantum-safe spare for your Stellar vault</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#210f52;--violet:#6a35f0;--deep:#35148a;--mist:#f2edff}
+*{box-sizing:border-box}body{margin:0;background:#fff;color:var(--ink);font:17px/1.6 Figtree,sans-serif}
+main{max-width:960px;margin:auto;padding:0 20px}h1,h2{font-family:'Bricolage Grotesque',sans-serif;line-height:1.05;margin:0 0 16px}
+h1{font-size:clamp(2.6rem,8vw,5.2rem)}
+header{background:linear-gradient(150deg,var(--violet),var(--deep));color:#fff;padding:28px 0 72px;border-radius:0 0 48px 48px}
+.keys{display:flex;flex-wrap:wrap;gap:16px;margin-top:40px}.keys div{flex:1 1 260px;padding:24px;border-radius:24px}
+.day{background:#fff;color:var(--ink)}.spare{border:2px dashed #d5c6ff}
+section{padding-top:56px}.card{background:var(--mist);border-radius:24px;padding:24px;margin-bottom:16px}
+button,.cta{font:600 1rem Figtree,sans-serif;background:var(--violet);color:#fff;border:0;border-radius:99px;padding:12px 22px;margin:6px 6px 6px 0;display:inline-block;text-decoration:none}
+header .cta{background:#fff;color:var(--deep)}button:disabled{opacity:.5}:focus-visible{outline:3px solid #b49bff}
+input{width:100%;font:inherit;padding:12px;border:2px solid #d5c6ff;border-radius:12px;margin:4px 0}
+code{word-break:break-all}#status{position:sticky;bottom:0;background:var(--ink);color:#fff;padding:12px 16px;border-radius:14px}
+footer{padding:48px 0;font-size:.9rem}
+</style>
+<header><main><p><b>SpareKey</b></p><h1>Lose your key. Keep your money.</h1><p>A Stellar vault with a quantum-safe spare you keep offline. It can freeze the vault and hand control to a new key.</p><a class="cta" href="#app">Open your vault</a>
+<div class="keys"><div class="day"><h2>Daily key</h2>Sends up to your limit at once. Larger amounts wait, so you have time to react.</div><div class="spare"><h2>Spare key</h2>ML-DSA-65, a NIST post-quantum standard. Stays offline until something goes wrong.</div></div></main></header>
+<main><section id="app"><h2>Your vault</h2><p>Testnet only. Do not use real funds.</p>
+<div class="card"><button data-do="create">Create test vault</button><p>Vault: <code id="vault">none yet</code></p><p>Spare key, write it down: <code id="seed">shown once</code></p><p id="info"></p></div>
+<div class="card"><h2>Use the daily key</h2><input id="to" placeholder="Recipient address (G…)" aria-label="Recipient"><input id="amt" type="number" value="5" aria-label="Amount in XLM"><button data-do="deposit">Deposit XLM</button><button data-do="withdraw">Withdraw</button><button data-do="execute">Release queued withdrawal</button></div>
+<div class="card"><h2>Use the spare key</h2><input id="spare" type="password" placeholder="Paste your spare key" aria-label="Spare key"><button data-do="freeze">Freeze vault</button><button data-do="recover">Recover with a new daily key</button></div>
+<div class="card"><h2>Activity</h2><div id="log">Nothing yet.</div></div>
+<p id="status" role="status">Ready.</p></section>
+<footer>The spare-key check is post-quantum. Transaction fees are still signed with Ed25519, so this does not make Stellar quantum-proof. Unaudited.</footer></main>
+<script type="module">
+import * as S from 'https://cdn.jsdelivr.net/npm/@stellar/stellar-sdk@17.5.0/+esm';
+import { ml_dsa65 } from 'https://cdn.jsdelivr.net/npm/@noble/post-quantum@0.8.1/ml-dsa.js/+esm';
+const {rpc,Keypair,TransactionBuilder,Operation,Address,Contract,Asset,Networks,nativeToScVal,scValToNative}=S.rpc?S:S.default;
+const server=new rpc.Server('https://soroban-testnet.stellar.org'),net=Networks.TESTNET,xlm=Asset.native().contractId(net);
+const $=id=>document.getElementById(id),say=t=>$('status').textContent=t;
+const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),bytes=h=>Uint8Array.from(h.trim().match(/../g)||[],x=>parseInt(x,16));
+let key,vault;
+try{key=Keypair.fromSecret(localStorage.sk);vault=localStorage.vault}catch{}
+const addr=a=>new Address(a).toScVal(),units=n=>nativeToScVal(BigInt(Math.round(n*1e7)),{type:'i128'}),blob=b=>nativeToScVal(b);
+const build=async op=>new TransactionBuilder(await server.getAccount(key.publicKey()),{fee:'1000000',networkPassphrase:net}).addOperation(op).setTimeout(60).build();
+async function send(op){const tx=await server.prepareTransaction(await build(op));tx.sign(key);const s=await server.sendTransaction(tx);if(s.status==='ERROR')throw Error('Network rejected the transaction');const r=await server.pollTransaction(s.hash,{attempts:30});if(r.status!=='SUCCESS')throw Error('Transaction failed');return{hash:s.hash,value:r.returnValue}}
+const call=(fn,...a)=>send(new Contract(vault).call(fn,...a));
+async function read(fn,...a){const r=await server.simulateTransaction(await build(new Contract(vault).call(fn,...a)));if(r.error)throw Error(r.error);return scValToNative(r.result.retval)}
+async function fund(k){const r=await fetch('https://friendbot.stellar.org?addr='+k.publicKey());if(!r.ok)throw Error('Friendbot could not fund the account')}
+async function sign(action,who){const seed=bytes($('spare').value);if(seed.length!==32)throw Error('Paste the full 64-character spare key');const msg=await read('challenge',nativeToScVal(action,{type:'u32'}),addr(who));return blob(ml_dsa65.sign(Uint8Array.from(msg),ml_dsa65.keygen(seed).secretKey,{context:new TextEncoder().encode('sparekey')}))}
+async function refresh(){if(!vault)return;$('vault').textContent=vault;const v=await read('state');$('info').textContent=(v.frozen?'Frozen. ':'Active. ')+'Limit 10 XLM per 5 minutes. '+(v.pending?'Queued: '+Number(v.pending[1])/1e7+' XLM':'Nothing queued.');
+try{const rows=await(await fetch('/api/events?vault='+vault)).json();if(rows.length)$('log').replaceChildren(...rows.map(e=>{const a=document.createElement('a');a.href='https://stellar.expert/explorer/testnet/tx/'+e.tx;a.textContent=e.action+', '+new Date(e.at).toLocaleString();a.style.display='block';return a}))}catch{$('log').textContent='History is unavailable.'}}
+const actions={
+async create(){const{wasmHash}=await(await fetch('/config.json')).json();if(!wasmHash)throw Error('Contract is not uploaded yet');key=Keypair.random();await fund(key);const seed=crypto.getRandomValues(new Uint8Array(32));
+const r=await send(Operation.createCustomContract({address:new Address(key.publicKey()),wasmHash:bytes(wasmHash),constructorArgs:[addr(key.publicKey()),blob(ml_dsa65.keygen(seed).publicKey),addr(xlm),units(10),nativeToScVal(300n,{type:'u64'})]}));
+vault=scValToNative(r.value);localStorage.sk=key.secret();localStorage.vault=vault;$('seed').textContent=hex(seed);return r},
+deposit:()=>send(new Contract(xlm).call('transfer',addr(key.publicKey()),addr(vault),units($('amt').value))),
+withdraw:()=>call('withdraw',addr($('to').value.trim()),units($('amt').value)),
+execute:()=>call('execute'),
+freeze:async()=>call('freeze',await sign(1,vault)),
+async recover(){const next=Keypair.random();await fund(next);const sig=await sign(2,next.publicKey()),old=key;key=next;try{const r=await call('recover',addr(next.publicKey()),sig);localStorage.sk=next.secret();return r}catch(e){key=old;throw e}}};
+document.querySelectorAll('[data-do]').forEach(b=>b.onclick=async()=>{const name=b.dataset.do;if(name!=='create'&&!vault)return say('Create a vault first.');b.disabled=true;say('Working…');try{const r=await actions[name]();await fetch('/api/events',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({vault,action:name,tx:r.hash})}).catch(()=>{});await refresh();say('Done.')}catch(e){say(e.message)}b.disabled=false});
+refresh().catch(e=>say(e.message));
+</script></html>

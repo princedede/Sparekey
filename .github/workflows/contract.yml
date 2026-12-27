@@ -1,0 +1,23 @@
+name: contract
+on:
+  push:
+    paths: ['contract/**', '.github/workflows/contract.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: stellar/stellar-cli@v30.0.0
+      - run: rustup target add wasm32v1-none
+      - run: |
+          stellar keys generate ci --network testnet --fund
+          stellar contract build --manifest-path contract/Cargo.toml
+          HASH=$(stellar contract upload --network testnet --source ci --wasm contract/target/wasm32v1-none/release/sparekey.wasm)
+          echo "{\"wasmHash\":\"$HASH\"}" > public/config.json
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add public/config.json
+          git commit -m 'Record testnet Wasm hash' && git push
