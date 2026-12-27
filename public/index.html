@@ -252,10 +252,11 @@
     .vault-title { margin: 0; font: 600 17px "Space Grotesk", sans-serif; }
     .vault-caption { margin: 3px 0 0; color: var(--muted); font-size: 11px; }
     .vault-create { min-height: 40px; padding-inline: 15px; font-size: 12px; }
-    .vault-meta { display: grid; grid-template-columns: minmax(0, 1.5fr) 1fr 1fr; gap: 12px; margin-top: 23px; }
+    .vault-meta { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 23px; }
     .meta-box { min-width: 0; padding: 14px 15px; border: 1px solid #edf0f1; border-radius: 10px; background: #fafbfa; }
     .meta-label { display: block; margin-bottom: 5px; color: #778295; font-size: 9px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
     .meta-value { display: block; color: var(--ink); font-size: 12px; font-weight: 600; }
+    .balance-value { font: 600 16px "Space Grotesk", sans-serif; }
     .address-row { display: flex; min-width: 0; align-items: center; gap: 8px; }
     #vault { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .copy-button {
@@ -395,6 +396,10 @@
     .footer-brand { color: #52616f; font-weight: 700; white-space: nowrap; }
     .footer-note { max-width: 760px; text-align: right; }
 
+    @media (max-width: 920px) {
+      .vault-meta { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .meta-box:first-child { grid-column: 1 / -1; }
+    }
     @media (max-width: 760px) {
       .container { width: min(100% - 32px, 560px); }
       .topbar { height: 70px; }
@@ -521,6 +526,10 @@
             <span class="meta-label">Network</span>
             <span class="meta-value">Stellar testnet</span>
           </div>
+          <div class="meta-box">
+            <span class="meta-label">Vault balance</span>
+            <span id="balance" class="meta-value balance-value">—</span>
+          </div>
         </div>
         <div class="seed-notice">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.5 17 15H3l7-12.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M10 7v3.8m0 2.5v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
@@ -616,6 +625,7 @@
     const say=t=>{window.clearTimeout(notificationTimer);const status=$('status');status.hidden=false;status.classList.remove('success');status.textContent=t};
     const notifySuccess=t=>{say(t);const status=$('status');status.classList.add('success');notificationTimer=window.setTimeout(()=>{status.hidden=true;status.classList.remove('success')},5000)};
     const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),bytes=h=>Uint8Array.from(h.trim().match(/../g)||[],x=>parseInt(x,16));
+    const formatXlm=stroops=>{const amount=BigInt(stroops),whole=amount/10_000_000n,fraction=(amount%10_000_000n).toString().padStart(7,'0').replace(/0+$/,'');return `${whole}${fraction?'.'+fraction:''} XLM`};
     let key,vault;
     try{key=Keypair.fromSecret(localStorage.sk);vault=localStorage.vault}catch{}
     const addr=a=>new Address(a).toScVal(),units=n=>nativeToScVal(BigInt(Math.round(n*1e7)),{type:'i128'}),blob=b=>nativeToScVal(b);
@@ -623,9 +633,10 @@
     async function send(op){const tx=await server.prepareTransaction(await build(op));tx.sign(key);const s=await server.sendTransaction(tx);if(s.status==='ERROR')throw Error('Network rejected the transaction');const r=await server.pollTransaction(s.hash,{attempts:30});if(r.status!=='SUCCESS')throw Error('Transaction failed');return{hash:s.hash,value:r.returnValue}}
     const call=(fn,...a)=>send(new Contract(vault).call(fn,...a));
     async function read(fn,...a){const r=await server.simulateTransaction(await build(new Contract(vault).call(fn,...a)));if(r.error)throw Error(r.error);return scValToNative(r.result.retval)}
+    async function readBalance(){const r=await server.simulateTransaction(await build(new Contract(xlm).call('balance',addr(vault))));if(r.error)throw Error(r.error);return scValToNative(r.result.retval)}
     async function fund(k){const r=await fetch('https://friendbot.stellar.org?addr='+k.publicKey());if(!r.ok)throw Error('Friendbot could not fund the account')}
     async function sign(action,who){const seed=bytes($('spare').value);if(seed.length!==32)throw Error('Paste the full 64-character spare key');const msg=await read('challenge',nativeToScVal(action,{type:'u32'}),addr(who));return blob(ml_dsa65.sign(Uint8Array.from(msg),ml_dsa65.keygen(seed).secretKey,{context:new TextEncoder().encode('sparekey')}))}
-    async function refresh(){if(!vault)return;$('vault').textContent=vault;$('copy-vault').hidden=false;const v=await read('state');$('info').textContent=(v.frozen?'Frozen. ':'Active. ')+'Limit 10 XLM per 5 minutes. '+(v.pending?'Queued: '+Number(v.pending[1])/1e7+' XLM':'Nothing queued.');
+    async function refresh(){if(!vault)return;$('vault').textContent=vault;$('copy-vault').hidden=false;const[v,balance]=await Promise.all([read('state'),readBalance()]);$('balance').textContent=formatXlm(balance);$('info').textContent=(v.frozen?'Frozen. ':'Active. ')+'Limit 10 XLM per 5 minutes. '+(v.pending?'Queued: '+Number(v.pending[1])/1e7+' XLM':'Nothing queued.');
     try{const rows=await(await fetch('/api/events?vault='+vault)).json();if(rows.length)$('log').replaceChildren(...rows.map(e=>{const a=document.createElement('a');a.href='https://stellar.expert/explorer/testnet/tx/'+e.tx;a.textContent=e.action+', '+new Date(e.at).toLocaleString();a.style.display='block';return a}))}catch{$('log').textContent='History is unavailable.'}}
     const actions={
     async create(){const{wasmHash}=await(await fetch('/config.json')).json();if(!wasmHash)throw Error('Contract is not uploaded yet');key=Keypair.random();await fund(key);const seed=crypto.getRandomValues(new Uint8Array(32));
