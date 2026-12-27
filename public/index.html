@@ -377,6 +377,19 @@
       font-size: 11px;
     }
     .status-bar::before { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--lime); content: ""; }
+    .status-bar[hidden] { display: none; }
+    .status-bar.success::before {
+      display: grid;
+      width: 18px;
+      height: 18px;
+      place-items: center;
+      border-radius: 50%;
+      background: var(--lime);
+      color: var(--navy);
+      content: "✓";
+      font-size: 12px;
+      font-weight: 700;
+    }
     footer { padding: 20px 0 48px; color: #7a8592; font-size: 10px; line-height: 1.7; }
     .footer-inner { display: flex; justify-content: space-between; gap: 18px; border-top: 1px solid #e4e9e8; padding-top: 18px; }
     .footer-brand { color: #52616f; font-weight: 700; white-space: nowrap; }
@@ -591,14 +604,17 @@
     </footer>
   </main>
 
-  <p class="status-bar" id="status" role="status" aria-live="polite">Ready when you are.</p>
+  <p class="status-bar" id="status" role="status" aria-live="polite" hidden></p>
 
   <script type="module">
     import * as S from 'https://cdn.jsdelivr.net/npm/@stellar/stellar-sdk@17.5.0/+esm';
     import { ml_dsa65 } from 'https://cdn.jsdelivr.net/npm/@noble/post-quantum@0.8.1/ml-dsa.js/+esm';
     const {rpc,Keypair,TransactionBuilder,Operation,Address,Contract,Asset,Networks,nativeToScVal,scValToNative}=S.rpc?S:S.default;
     const server=new rpc.Server('https://soroban-testnet.stellar.org'),net=Networks.TESTNET,xlm=Asset.native().contractId(net);
-    const $=id=>document.getElementById(id),say=t=>$('status').textContent=t;
+    const $=id=>document.getElementById(id);
+    let notificationTimer;
+    const say=t=>{window.clearTimeout(notificationTimer);const status=$('status');status.hidden=false;status.classList.remove('success');status.textContent=t};
+    const notifySuccess=t=>{say(t);const status=$('status');status.classList.add('success');notificationTimer=window.setTimeout(()=>{status.hidden=true;status.classList.remove('success')},5000)};
     const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),bytes=h=>Uint8Array.from(h.trim().match(/../g)||[],x=>parseInt(x,16));
     let key,vault;
     try{key=Keypair.fromSecret(localStorage.sk);vault=localStorage.vault}catch{}
@@ -621,7 +637,8 @@
     freeze:async()=>call('freeze',await sign(1,vault)),
     async recover(){const next=Keypair.random();await fund(next);const sig=await sign(2,next.publicKey()),old=key;key=next;try{const r=await call('recover',addr(next.publicKey()),sig);localStorage.sk=next.secret();return r}catch(e){key=old;throw e}}};
     $('copy-vault').addEventListener('click',async()=>{if(!vault)return;try{await navigator.clipboard.writeText(vault);const label=$('copy-vault').querySelector('span');label.textContent='Copied';say('Vault address copied.');window.setTimeout(()=>label.textContent='Copy',1500)}catch{say('Could not copy the vault address. Check clipboard permissions and try again.')}});
-    document.querySelectorAll('[data-do]').forEach(b=>b.onclick=async()=>{const name=b.dataset.do;if(name!=='create'&&!vault)return say('Create a vault first.');b.disabled=true;say('Working…');try{const r=await actions[name]();await fetch('/api/events',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({vault,action:name,tx:r.hash})}).catch(()=>{});await refresh();say('Done.')}catch(e){say(e.message)}b.disabled=false});
+    const successMessages={create:'Vault created successfully.',deposit:'Deposit confirmed on Stellar testnet.',withdraw:'Withdrawal request confirmed. It may be queued for the 5-minute delay.'};
+    document.querySelectorAll('[data-do]').forEach(b=>b.onclick=async()=>{const name=b.dataset.do;if(name!=='create'&&!vault)return say('Create a vault first.');b.disabled=true;say('Working…');try{const r=await actions[name]();await fetch('/api/events',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({vault,action:name,tx:r.hash})}).catch(()=>{});await refresh();if(successMessages[name])notifySuccess(successMessages[name]);else say('Done.')}catch(e){say(e.message)}b.disabled=false});
     refresh().catch(e=>say(e.message));
   </script>
 </body>
