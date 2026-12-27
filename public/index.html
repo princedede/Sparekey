@@ -256,7 +256,26 @@
     .meta-box { min-width: 0; padding: 14px 15px; border: 1px solid #edf0f1; border-radius: 10px; background: #fafbfa; }
     .meta-label { display: block; margin-bottom: 5px; color: #778295; font-size: 9px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
     .meta-value { display: block; color: var(--ink); font-size: 12px; font-weight: 600; }
-    #vault { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .address-row { display: flex; min-width: 0; align-items: center; gap: 8px; }
+    #vault { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .copy-button {
+      display: inline-flex;
+      min-height: 30px;
+      flex: 0 0 auto;
+      align-items: center;
+      gap: 6px;
+      padding: 0 9px;
+      border: 1px solid #dce4d5;
+      border-radius: 7px;
+      background: #f2f7ed;
+      color: #466333;
+      cursor: pointer;
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .copy-button:hover { background: #e9f2de; }
+    .copy-button svg { width: 13px; height: 13px; }
+    .copy-button[hidden] { display: none; }
     #info { color: #54753a; }
     .seed-notice {
       display: flex;
@@ -473,7 +492,13 @@
         <div class="vault-meta">
           <div class="meta-box">
             <span class="meta-label">Vault address</span>
-            <code id="vault" class="meta-value">none yet</code>
+            <div class="address-row">
+              <code id="vault" class="meta-value">none yet</code>
+              <button class="copy-button" id="copy-vault" type="button" hidden>
+                <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 5V3.5A1.5 1.5 0 0 0 9 2H4.5A1.5 1.5 0 0 0 3 3.5v7A1.5 1.5 0 0 0 4.5 12H5" stroke="currentColor" stroke-width="1.4"/></svg>
+                <span>Copy</span>
+              </button>
+            </div>
           </div>
           <div class="meta-box">
             <span class="meta-label">Vault status</span>
@@ -584,7 +609,7 @@
     async function read(fn,...a){const r=await server.simulateTransaction(await build(new Contract(vault).call(fn,...a)));if(r.error)throw Error(r.error);return scValToNative(r.result.retval)}
     async function fund(k){const r=await fetch('https://friendbot.stellar.org?addr='+k.publicKey());if(!r.ok)throw Error('Friendbot could not fund the account')}
     async function sign(action,who){const seed=bytes($('spare').value);if(seed.length!==32)throw Error('Paste the full 64-character spare key');const msg=await read('challenge',nativeToScVal(action,{type:'u32'}),addr(who));return blob(ml_dsa65.sign(Uint8Array.from(msg),ml_dsa65.keygen(seed).secretKey,{context:new TextEncoder().encode('sparekey')}))}
-    async function refresh(){if(!vault)return;$('vault').textContent=vault;const v=await read('state');$('info').textContent=(v.frozen?'Frozen. ':'Active. ')+'Limit 10 XLM per 5 minutes. '+(v.pending?'Queued: '+Number(v.pending[1])/1e7+' XLM':'Nothing queued.');
+    async function refresh(){if(!vault)return;$('vault').textContent=vault;$('copy-vault').hidden=false;const v=await read('state');$('info').textContent=(v.frozen?'Frozen. ':'Active. ')+'Limit 10 XLM per 5 minutes. '+(v.pending?'Queued: '+Number(v.pending[1])/1e7+' XLM':'Nothing queued.');
     try{const rows=await(await fetch('/api/events?vault='+vault)).json();if(rows.length)$('log').replaceChildren(...rows.map(e=>{const a=document.createElement('a');a.href='https://stellar.expert/explorer/testnet/tx/'+e.tx;a.textContent=e.action+', '+new Date(e.at).toLocaleString();a.style.display='block';return a}))}catch{$('log').textContent='History is unavailable.'}}
     const actions={
     async create(){const{wasmHash}=await(await fetch('/config.json')).json();if(!wasmHash)throw Error('Contract is not uploaded yet');key=Keypair.random();await fund(key);const seed=crypto.getRandomValues(new Uint8Array(32));
@@ -595,6 +620,7 @@
     execute:()=>call('execute'),
     freeze:async()=>call('freeze',await sign(1,vault)),
     async recover(){const next=Keypair.random();await fund(next);const sig=await sign(2,next.publicKey()),old=key;key=next;try{const r=await call('recover',addr(next.publicKey()),sig);localStorage.sk=next.secret();return r}catch(e){key=old;throw e}}};
+    $('copy-vault').addEventListener('click',async()=>{if(!vault)return;try{await navigator.clipboard.writeText(vault);const label=$('copy-vault').querySelector('span');label.textContent='Copied';say('Vault address copied.');window.setTimeout(()=>label.textContent='Copy',1500)}catch{say('Could not copy the vault address. Check clipboard permissions and try again.')}});
     document.querySelectorAll('[data-do]').forEach(b=>b.onclick=async()=>{const name=b.dataset.do;if(name!=='create'&&!vault)return say('Create a vault first.');b.disabled=true;say('Working…');try{const r=await actions[name]();await fetch('/api/events',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({vault,action:name,tx:r.hash})}).catch(()=>{});await refresh();say('Done.')}catch(e){say(e.message)}b.disabled=false});
     refresh().catch(e=>say(e.message));
   </script>
