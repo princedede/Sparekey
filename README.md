@@ -94,19 +94,15 @@ Open the printed address (normally <http://localhost:3000>) and follow the demo 
 
 ## Hackathon submission
 
-Built for **Stellar Hacks: Full Orbit**, the open-theme year-end Stellar hackathon (submission window November 29 – December 31, 2026). Everything in this repository was built during that window.
+Built for **Stellar Hacks: Full Orbit**
 
-- [Open-source repository](https://github.com/princedede/Sparekey) (required by the rules)
-- [Live demo](https://sparekey-lac.vercel.app) — a demonstration video is optional for this event; the live demo walks the same flow
+- [Open-source repository](https://github.com/princedede/Sparekey)
+- [Live demo](https://sparekey-lac.vercel.app) 
 - Network: **Stellar Testnet**, post-Bell protocol (30) network, contracts built and deployed through the current 2026 Soroban toolchain
 
 ### 2026 Stellar integrations used
 
-The hackathon asks each project to integrate one or two of Stellar's 2026 protocol upgrades. SpareKey integrates one of them deeply, and does it in the security path rather than as decoration:
-
 - **Protocol 30 "Bell" — CAP-87, ML-DSA post-quantum signature verification.** Bell added Soroban host functions that verify NIST FIPS 204 ML-DSA signatures inside Stellar Core. SpareKey's vault calls `ml_dsa_65_verify` on chain ([`contract/src/lib.rs`](contract/src/lib.rs)) to authorize every spare-key action, freeze and recovery, so emergency control of the vault requires a quantum-safe signature that the network itself checks. This is the feature the project is built around: without Bell, the spare key either could not exist or would have to be verified by custom contract code that is costlier and unaudited.
-
-Deliberately not claimed: Bell's CAP-84 muxed contract addresses and CAP-88 millisecond close times are ledger-level or addressing-level changes SpareKey does not call into, and earlier 2026 upgrades (Yardstick and later security releases) changed nothing this contract depends on. The submission states only what the code uses.
 
 **On-chain verification for judges.** Each vault created in the demo is its own Soroban contract instance, and the app shows that vault's contract ID and transaction hashes in its activity feed and results panel. The shared contract code that every vault is instantiated from was uploaded to Testnet by the [contract workflow](.github/workflows/contract.yml), and its Wasm hash is:
 
